@@ -265,24 +265,13 @@ namespace lua
                 return static_cast<T>(get_value<std::underlying_type_t<T>>(index));
             } else if constexpr(std::is_same_v<T, bool>) {
                 return lua_toboolean(L, index.value);
-            } else if constexpr(std::is_same_v<T, int8_t>) {
-                return static_cast<int8_t>(luaL_checkinteger(L, index.value));
-            } else if constexpr(std::is_same_v<T, uint8_t>) {
-                return static_cast<uint8_t>(luaL_checkinteger(L, index.value));
-            } else if constexpr(std::is_same_v<T, int16_t>) {
-                return static_cast<int16_t>(luaL_checkinteger(L, index.value));
-            } else if constexpr(std::is_same_v<T, uint16_t>) {
-                return static_cast<uint16_t>(luaL_checkinteger(L, index.value));
-            } else if constexpr(std::is_same_v<T, int32_t>) {
-                return static_cast<int32_t>(luaL_checkinteger(L, index.value));
-            } else if constexpr(std::is_same_v<T, uint32_t>) {
-                return static_cast<uint32_t>(luaL_checknumber(L, index.value));
-            } else if constexpr(std::is_same_v<T, int64_t>) {
-                // WARN: not full supported
-                return static_cast<int64_t>(luaL_checknumber(L, index.value));
-            } else if constexpr(std::is_same_v<T, uint64_t>) {
-                // WARN: not full supported
-                return static_cast<uint64_t>(luaL_checknumber(L, index.value));
+            } else if constexpr(std::is_integral_v<T>) {
+                if constexpr(std::numeric_limits<T>::digits <= std::numeric_limits<int32_t>::digits) {
+                    return static_cast<T>(luaL_checkinteger(L, index.value));
+                } else {
+                    // lua_Integer can be 32-bit, and lua_Number can lose precision for 64-bit integers.
+                    return static_cast<T>(luaL_checknumber(L, index.value));
+                }
             } else if constexpr(std::is_same_v<T, float>) {
                 return static_cast<float>(luaL_checknumber(L, index.value));
             } else if constexpr(std::is_same_v<T, double>) {
