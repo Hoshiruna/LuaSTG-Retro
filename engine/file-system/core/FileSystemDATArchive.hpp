@@ -79,7 +79,7 @@ namespace core
         bool readEntryData(DATArchiveEntry const& entry, IData** data);
 
         std::string m_path;
-        std::fstream m_file;
+        std::ifstream m_file;
         size_t m_readOffset{};
         uint8_t m_keyBase{};
         uint8_t m_keyStep{};
