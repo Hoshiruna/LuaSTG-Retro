@@ -89,4 +89,8 @@ target_link_libraries(minizip_ng INTERFACE
     zlib-ng::zlibstatic
     $<$<PLATFORM_ID:Windows>:bcrypt>
 )
+if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    find_package(OpenSSL REQUIRED COMPONENTS Crypto)
+    target_link_libraries(minizip_ng INTERFACE OpenSSL::Crypto)
+endif ()
 add_dependencies(minizip_ng minizip_ng_build)

@@ -72,7 +72,8 @@ namespace core
     {
         std::random_device engine;
         std::uniform_int_distribution<uint64_t> rng;
-        auto const ts_ms = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::utc_clock::now().time_since_epoch()).count());
+        // UUIDv7 stores Unix milliseconds, excluding leap seconds.
+        auto const ts_ms = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count());
         auto const src = reinterpret_cast<uint8_t const*>(&ts_ms);
         UUID uuid;
         uuid.u128.low = rng(engine);
