@@ -1,0 +1,40 @@
+name: macOS SDL GPU build
+
+on:
+  push:
+    branches: [master, backend/SDL3]
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos-arm64:
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+          lfs: true
+
+      - name: Check toolchain
+        run: |
+          test "$(uname -m)" = arm64
+          command -v ninja || brew install ninja
+          command -v pkg-config || brew install pkgconf
+
+      - name: Cache source dependencies
+        uses: actions/cache@v6
+        with:
+          path: build/packages
+          key: macos-arm64-cpm-${{ hashFiles('cmake/import/*.cmake', 'cmake/build/*.cmake', 'cmake/packages.lua.cmake') }}
+          restore-keys: |
+            macos-arm64-cpm-
+
+      - name: Configure and build Metal runtime
+        run: |
+          cmake --preset macos-arm64-release
+          cmake --build --preset macos-arm64-release --parallel 3

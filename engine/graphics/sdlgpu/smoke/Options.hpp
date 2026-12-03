@@ -8,7 +8,7 @@ namespace core::Graphics::SDLGPU::smoke
 {
     struct Options
     {
-        std::string driver{ "direct3d12" };
+        std::string driver{ "auto" };
         std::optional<uint64_t> frames;
         std::string capture;
         bool verify{};

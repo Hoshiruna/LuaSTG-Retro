@@ -1,6 +1,8 @@
 #include "core/InputSystem.hpp"
 #include <SDL3/SDL.h>
 #include <gtest/gtest.h>
+#include <spdlog/sinks/null_sink.h>
+#include <spdlog/spdlog.h>
 #include <initializer_list>
 
 namespace
@@ -27,7 +29,13 @@ namespace
     protected:
         static void SetUpTestSuite()
         {
-            ASSERT_TRUE(SDL_Init(SDL_INIT_EVENTS | SDL_INIT_JOYSTICK | SDL_INIT_GAMEPAD));
+            if(!spdlog::default_logger()) {
+                spdlog::set_default_logger(spdlog::null_logger_mt("input-test"));
+            }
+            ASSERT_TRUE(SDL_Init(SDL_INIT_EVENTS));
+#ifdef LUASTG_GAMEINPUT_TESTS
+            ASSERT_TRUE(SDL_SetHintWithPriority("LUASTG_TEST_FAIL_GAMEINPUT", "1", SDL_HINT_OVERRIDE));
+#endif
         }
 
         static void TearDownTestSuite()
@@ -208,30 +216,76 @@ TEST_F(InputSystemTest, MapsMouseForStretchAspectRatioAndIntegerScaling)
     const core::Vector2U canvas{ 320, 240 };
 
     const auto stretched = core::mapMouseToCanvas(
-        { 320.0f, 180.0f }, { 640, 360 }, canvas, core::CanvasScalingMode::stretch);
+        { 320.0f, 180.0f }, { 640, 360 }, { 640, 360 }, canvas, core::CanvasScalingMode::stretch);
     EXPECT_FLOAT_EQ(stretched.position.x, 160.0f);
     EXPECT_FLOAT_EQ(stretched.position.y, 120.0f);
     EXPECT_TRUE(stretched.inside);
 
     const auto letterboxed = core::mapMouseToCanvas(
-        { 320.0f, 180.0f }, { 640, 360 }, canvas, core::CanvasScalingMode::aspect_ratio);
+        { 320.0f, 180.0f }, { 640, 360 }, { 640, 360 }, canvas, core::CanvasScalingMode::aspect_ratio);
     EXPECT_FLOAT_EQ(letterboxed.position.x, 160.0f);
     EXPECT_FLOAT_EQ(letterboxed.position.y, 120.0f);
     EXPECT_TRUE(letterboxed.inside);
 
     const auto outside = core::mapMouseToCanvas(
-        { 20.0f, 180.0f }, { 640, 360 }, canvas, core::CanvasScalingMode::aspect_ratio);
+        { 20.0f, 180.0f }, { 640, 360 }, { 640, 360 }, canvas, core::CanvasScalingMode::aspect_ratio);
     EXPECT_FALSE(outside.inside);
 
     const auto integer_scaled = core::mapMouseToCanvas(
-        { 400.0f, 300.0f }, { 800, 600 }, canvas, core::CanvasScalingMode::integer_aspect_ratio);
+        { 400.0f, 300.0f }, { 800, 600 }, { 800, 600 }, canvas, core::CanvasScalingMode::integer_aspect_ratio);
     EXPECT_FLOAT_EQ(integer_scaled.position.x, 160.0f);
     EXPECT_FLOAT_EQ(integer_scaled.position.y, 120.0f);
     EXPECT_TRUE(integer_scaled.inside);
 
     const auto integer_letterboxed = core::mapMouseToCanvas(
-        { 50.0f, 300.0f }, { 1000, 600 }, canvas, core::CanvasScalingMode::integer_aspect_ratio);
+        { 50.0f, 300.0f }, { 1000, 600 }, { 1000, 600 }, canvas, core::CanvasScalingMode::integer_aspect_ratio);
     EXPECT_FALSE(integer_letterboxed.inside);
+}
+
+TEST_F(InputSystemTest, MapsIntegerScalingInDrawablePixels)
+{
+    const core::Vector2U canvas{ 640, 480 };
+    const core::Vector2U logical{ 1000, 750 };
+    const core::Vector2U drawable{ 2000, 1500 };
+    const auto mode = core::CanvasScalingMode::integer_aspect_ratio;
+    const auto placement = core::calcCanvasPlacement(drawable, canvas, mode);
+    EXPECT_TRUE(placement.point_sampler);
+    EXPECT_FLOAT_EQ(placement.offset.x, 40.0f);
+    EXPECT_FLOAT_EQ(placement.offset.y, 30.0f);
+
+    const auto left = core::mapMouseToCanvas({ 20.0f, 15.0f }, logical, drawable, canvas, mode, false);
+    EXPECT_TRUE(left.inside);
+    EXPECT_FLOAT_EQ(left.position.x, 0.0f);
+    EXPECT_FLOAT_EQ(left.position.y, 0.0f);
+    const auto visible = core::mapMouseToCanvas({ 100.0f, 375.0f }, logical, drawable, canvas, mode);
+    EXPECT_TRUE(visible.inside);
+    EXPECT_FLOAT_EQ(visible.position.x, 160.0f / 3.0f);
+    EXPECT_FLOAT_EQ(visible.position.y, 240.0f);
+    EXPECT_FALSE(core::mapMouseToCanvas({ 19.0f, 375.0f }, logical, drawable, canvas, mode).inside);
+    EXPECT_FALSE(core::mapMouseToCanvas({ 980.0f, 375.0f }, logical, drawable, canvas, mode).inside);
+}
+
+TEST_F(InputSystemTest, MapsFractionalDensityAndDownscaling)
+{
+    const core::Vector2U canvas{ 640, 480 };
+    const auto mode = core::CanvasScalingMode::integer_aspect_ratio;
+    const auto fractional = core::mapMouseToCanvas({ 400.0f, 200.0f }, { 800, 400 }, { 1200, 500 }, canvas, mode);
+    EXPECT_TRUE(fractional.inside);
+    EXPECT_FLOAT_EQ(fractional.position.x, 320.0f);
+    EXPECT_FLOAT_EQ(fractional.position.y, 240.0f);
+
+    const auto placement = core::calcCanvasPlacement({ 320, 240 }, canvas, mode);
+    EXPECT_FALSE(placement.point_sampler);
+    EXPECT_FLOAT_EQ(placement.scale.x, 0.5f);
+    const auto downscaled = core::mapMouseToCanvas({ 40.0f, 30.0f }, { 160, 120 }, { 320, 240 }, canvas, mode, false);
+    EXPECT_TRUE(downscaled.inside);
+    EXPECT_FLOAT_EQ(downscaled.position.x, 160.0f);
+    EXPECT_FLOAT_EQ(downscaled.position.y, 120.0f);
+
+    const core::Vector2U window{ 320, 240 };
+    EXPECT_FALSE(core::mapMouseToCanvas({}, {}, window, canvas, mode).inside);
+    EXPECT_FALSE(core::mapMouseToCanvas({}, window, {}, canvas, mode).inside);
+    EXPECT_FALSE(core::mapMouseToCanvas({}, window, window, {}, mode).inside);
 }
 
 TEST_F(InputSystemTest, TracksVirtualJoystickAndKeepsStaleIdsSafe)
@@ -331,6 +385,8 @@ TEST_F(InputSystemTest, TracksVirtualJoystickAndKeepsStaleIdsSafe)
 
 TEST_F(InputSystemTest, TracksMappedVirtualGamepadEndpointsAndUnsupportedRumble)
 {
+    core::InputSystem input;
+    ASSERT_NO_FATAL_FAILURE(initialize(input));
     SDL_FlushEvents(SDL_EVENT_FIRST, SDL_EVENT_LAST);
 
     SDL_VirtualJoystickDesc descriptor{};
@@ -343,9 +399,6 @@ TEST_F(InputSystemTest, TracksMappedVirtualGamepadEndpointsAndUnsupportedRumble)
     descriptor.axis_mask = (UINT32_C(1) << SDL_GAMEPAD_AXIS_LEFTX) | (UINT32_C(1) << SDL_GAMEPAD_AXIS_LEFT_TRIGGER);
     const SDL_JoystickID id = SDL_AttachVirtualJoystick(&descriptor);
     ASSERT_NE(id, 0u);
-
-    core::InputSystem input;
-    ASSERT_NO_FATAL_FAILURE(initialize(input));
 
     SDL_Event added{};
     added.type = SDL_EVENT_GAMEPAD_ADDED;

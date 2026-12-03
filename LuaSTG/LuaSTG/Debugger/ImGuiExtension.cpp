@@ -30,6 +30,7 @@
 #include "core/Configuration.hpp"
 #include "core/InputSystem.hpp"
 #include "sdl/EventDispatcher.hpp"
+#include "sdl/Window.hpp"
 #include "utf8.hpp"
 
 #include "AppFrame.h"
@@ -282,7 +283,6 @@ namespace
     };
 
     ImGuiDisplayMapping g_imgui_display_mapping;
-    void (*g_imgui_set_ime_data)(ImGuiContext*, ImGuiViewport*, ImGuiPlatformImeData*){};
 
     // SDL compares new positions with the last queued position in window units.
     // Restore those units during each backend call, then map only its new events.
@@ -350,14 +350,20 @@ namespace
         ImVec2 m_previous_position{};
     };
 
-    void setImGuiImeData(ImGuiContext* context, ImGuiViewport* viewport, ImGuiPlatformImeData* data)
+    void setImGuiImeData(ImGuiContext*, ImGuiViewport*, ImGuiPlatformImeData* data)
     {
-        auto mapped = *data;
-        if(g_imgui_display_mapping.isEnabled()) {
-            mapped.InputPos = g_imgui_display_mapping.displayToWindow(data->InputPos);
-            mapped.InputLineHeight /= g_imgui_display_mapping.scale.y;
+        auto* const window = static_cast<core::WindowSDL3*>(LAPP.GetAppModel()->getWindow());
+        std::optional<SDL_Rect> area;
+        if(data->WantVisible) {
+            ImVec2 position = data->InputPos;
+            float height = data->InputLineHeight;
+            if(g_imgui_display_mapping.isEnabled()) {
+                position = g_imgui_display_mapping.displayToWindow(position);
+                height /= g_imgui_display_mapping.scale.y;
+            }
+            area = SDL_Rect{ static_cast<int>(position.x), static_cast<int>(position.y), 1, std::max(1, static_cast<int>(height)) };
         }
-        g_imgui_set_ime_data(context, viewport, &mapped);
+        window->setEditorTextInput(data->WantVisible || data->WantTextInput, area);
     }
 
     // SetDisplayTransform(width, height, offset_x, offset_y, scale_x, scale_y).
@@ -408,6 +414,11 @@ namespace
             }
         }
         g_imgui_display_mapping = mapping;
+        auto& imgui_context = *ImGui::GetCurrentContext();
+        if(imgui_context.PlatformIO.Platform_SetImeDataFn == &setImGuiImeData && imgui_context.PlatformImeDataPrev.WantVisible) {
+            // Moving the canvas doesn't change ImGui's reported caret position.
+            setImGuiImeData(&imgui_context, nullptr, &imgui_context.PlatformImeDataPrev);
+        }
         auto const window = LAPP.GetAppModel()->getWindow()->getSDLWindow();
         if(SDL_GetMouseFocus() == window && !SDL_GetWindowRelativeMouseMode(window)) {
             const ImGuiWindowCoordinates window_coordinates;
@@ -1056,18 +1067,22 @@ namespace imgui
 
         void onWindowCreate() override
         {
-            if(!LUASTG_IMGUI_SDL_INIT(LAPP.GetAppModel()->getWindow()->getSDLWindow())) {
+            auto* const window = static_cast<core::WindowSDL3*>(LAPP.GetAppModel()->getWindow());
+            if(!LUASTG_IMGUI_SDL_INIT(window->getSDLWindow())) {
                 spdlog::error("[imgui] ImGui SDL platform initialization failed");
             } else {
-                auto& platform = ImGui::GetPlatformIO();
-                g_imgui_set_ime_data = platform.Platform_SetImeDataFn;
-                platform.Platform_SetImeDataFn = &setImGuiImeData;
+                m_window = window;
+                // The window arbitrates between Lua and ImGui; do not forward to ImGui's SDL IME owner.
+                ImGui::GetPlatformIO().Platform_SetImeDataFn = &setImGuiImeData;
             }
         }
         void onWindowDestroy() override
         {
-            ImGui_ImplSDL3_Shutdown();
-            g_imgui_set_ime_data = nullptr;
+            if(m_window) {
+                m_window->setEditorTextInput(false, std::nullopt);
+                m_window = nullptr;
+                ImGui_ImplSDL3_Shutdown();
+            }
             m_dpi_changed.store(0);
         }
         void onWindowDpiChange() override
@@ -1077,10 +1092,13 @@ namespace imgui
 
         void processSDLEvent(const SDL_Event& event) override
         {
+            if(!m_window || (event.type == SDL_EVENT_TEXT_INPUT && !m_window->hasEditorTextInput())) {
+                return;
+            }
             const ImGuiWindowCoordinates window_coordinates;
             if(g_imgui_display_mapping.isEnabled()
                 && (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN || event.type == SDL_EVENT_MOUSE_BUTTON_UP)
-                && event.button.windowID == SDL_GetWindowID(LAPP.GetAppModel()->getWindow()->getSDLWindow())) {
+                && event.button.windowID == SDL_GetWindowID(m_window->getSDLWindow())) {
                 ImGui::GetIO().AddMousePosEvent(event.button.x, event.button.y);
             }
             ImGui_ImplSDL3_ProcessEvent(&event);
@@ -1096,6 +1114,7 @@ namespace imgui
         }
 
     private:
+        core::WindowSDL3* m_window{};
         std::atomic_int m_dpi_changed{};
     };
 }

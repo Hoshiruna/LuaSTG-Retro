@@ -111,9 +111,8 @@ namespace luastg
         // 当 monitor_rect 为空矩形时，窗口自动挑选最近的显示器来居中，否则根据显示器矩形选择匹配的显示器居中
         bool SetDisplayModeWindow(core::Vector2U window_size, bool vsync);
 
-        // 以独占全屏显示
-        // 当 refresh_rate 为全 0 时，自动选择合适的匹配的刷新率
-        bool SetDisplayModeExclusiveFullscreen(core::Vector2U window_size, bool vsync, core::Rational refresh_rate);
+        // 以无边框全屏显示
+        bool SetDisplayModeFullscreen(core::Vector2U window_size, bool vsync);
 
         bool InitializationApplySettingStage1();
 

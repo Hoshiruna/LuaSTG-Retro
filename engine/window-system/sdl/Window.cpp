@@ -32,6 +32,12 @@ namespace
         return result;
     }
 
+    bool isWayland()
+    {
+        const char* const driver = SDL_GetCurrentVideoDriver();
+        return driver && std::string_view(driver) == "wayland";
+    }
+
     SDL_SystemCursor toSystemCursor(const core::WindowCursor cursor)
     {
         switch(cursor) {
@@ -210,9 +216,11 @@ namespace core
     {
         switch(event.type) {
             case SDL_EVENT_WINDOW_FOCUS_GAINED:
+                syncTextInput();
                 dispatch([](IWindowEventListener& listener) { listener.onWindowActive(); });
                 break;
             case SDL_EVENT_WINDOW_FOCUS_LOST:
+                syncTextInput();
                 dispatch([](IWindowEventListener& listener) { listener.onWindowInactive(); });
                 break;
             case SDL_EVENT_WINDOW_RESIZED: {
@@ -254,7 +262,7 @@ namespace core
                 dispatch([](IWindowEventListener& listener) { listener.onWindowFullscreenStateChange(false); });
                 break;
             case SDL_EVENT_TEXT_INPUT:
-                if(m_text_input_enabled && event.text.text != nullptr) {
+                if(m_text_input_enabled && !m_editor_text_input && event.text.text != nullptr) {
                     appendText(event.text.text);
                 }
                 break;
@@ -354,11 +362,45 @@ namespace core
         if(!requireMainThread("SDL_SetTextInputArea")) {
             return;
         }
-        m_text_input_position = position;
-        const SDL_Rect area{ position.x, position.y, 1, 1 };
-        if(!SDL_SetTextInputArea(m_window, &area, 0)) {
-            Logger::error("[sdl] SDL_SetTextInputArea failed: {}", SDL_GetError());
+        if(position == m_text_input_position) {
+            return;
         }
+        m_text_input_position = position;
+        if(m_text_input_enabled && !m_editor_text_input) {
+            syncTextInput();
+        }
+    }
+
+    void WindowSDL3::setEditorTextInput(const bool enabled, const std::optional<SDL_Rect> area)
+    {
+        if(!requireMainThread("IWindow editor text input")) {
+            return;
+        }
+        if(enabled != m_editor_text_input && m_owns_text_input && SDL_TextInputActive(m_window)) {
+            // A composition belongs to the previous editor, even when SDL stays active.
+            reportFailure(SDL_ClearComposition(m_window), "SDL_ClearComposition");
+        }
+        m_editor_text_input = enabled;
+        m_editor_text_input_area = enabled ? area : std::nullopt;
+        syncTextInput();
+    }
+
+    void WindowSDL3::syncTextInput()
+    {
+        const bool active = SDL_TextInputActive(m_window);
+        if(SDL_GetKeyboardFocus() != m_window || (!m_editor_text_input && !m_text_input_enabled)) {
+            // Other SDL windows (for example the configurer) can manage their own IME.
+            if(!active || (m_owns_text_input && reportFailure(SDL_StopTextInput(m_window), "SDL_StopTextInput"))) {
+                m_owns_text_input = false;
+            }
+            return;
+        }
+        const SDL_Rect lua_area{ m_text_input_position.x, m_text_input_position.y, 1, 1 };
+        const SDL_Rect* const area = m_editor_text_input
+            ? (m_editor_text_input_area ? &*m_editor_text_input_area : nullptr)
+            : &lua_area;
+        reportFailure(SDL_SetTextInputArea(m_window, area, 0), "SDL_SetTextInputArea");
+        m_owns_text_input = active || reportFailure(SDL_StartTextInput(m_window), "SDL_StartTextInput");
     }
 
     bool WindowSDL3::textInput_isEnabled()
@@ -374,18 +416,9 @@ namespace core
         if(!requireMainThread(enabled ? "SDL_StartTextInput" : "SDL_StopTextInput")) {
             return;
         }
-        if(enabled == m_text_input_enabled) {
-            return;
-        }
-        const bool ok = enabled ? SDL_StartTextInput(m_window) : SDL_StopTextInput(m_window);
-        if(!ok) {
-            Logger::error("[sdl] Failed to change text input state: {}", SDL_GetError());
-            return;
-        }
+        // This is the Lua request, independent of a temporary editor or focus change.
         m_text_input_enabled = enabled;
-        if(enabled) {
-            setInputMethodPosition(m_text_input_position);
-        }
+        syncTextInput();
     }
 
     StringView WindowSDL3::textInput_getBuffer()
@@ -647,6 +680,11 @@ namespace core
         if(!requireMainThread("SDL_SetWindowFullscreen")) {
             return false;
         }
+        const bool wayland = isWayland();
+        if(wayland && display) {
+            Logger::warn("[sdl] Wayland does not support placing a windowed toplevel on a requested display");
+            return false;
+        }
         if((SDL_GetWindowFlags(m_window) & SDL_WINDOW_FULLSCREEN) != 0) {
             if(!reportFailure(SDL_SetWindowFullscreen(m_window, false), "SDL_SetWindowFullscreen(false)")) {
                 return false;
@@ -658,7 +696,7 @@ namespace core
         m_fullscreen = false;
         m_windowed_size = size;
         m_windowed_style = style;
-        return setFrameStyle(style) && setSize(size) && setCentered(true, display);
+        return setFrameStyle(style) && setSize(size) && (wayland ? setVisible(true) : setCentered(true, display));
     }
 
     bool WindowSDL3::setFullScreenMode(IDisplay* const display)
@@ -666,26 +704,44 @@ namespace core
         if(!requireMainThread("SDL_SetWindowFullscreen")) {
             return false;
         }
+        const bool wayland = isWayland();
+        const SDL_DisplayID id = display ? display->getSDLDisplayID() : 0;
+        if(display && !reportFailure(SDL_GetDisplayName(id) != nullptr, "SDL_GetDisplayName")) {
+            return false;
+        }
         if(!m_fullscreen) {
             m_windowed_size = getSize();
             m_windowed_style = m_style;
         }
-        if(display != nullptr) {
-            const SDL_DisplayID id = display->getSDLDisplayID();
-            if(!reportFailure(
+        const auto position_on_display = [&] {
+            return reportFailure(
                 SDL_SetWindowPosition(m_window, SDL_WINDOWPOS_CENTERED_DISPLAY(id), SDL_WINDOWPOS_CENTERED_DISPLAY(id)),
-                "SDL_SetWindowPosition")) {
+                "SDL_SetWindowPosition");
+        };
+        if(id && !wayland && !position_on_display()) {
+            return false;
+        }
+        const auto sync_fullscreen = [&] {
+            const bool synced = reportFailure(SDL_SyncWindow(m_window), "SDL_SyncWindow");
+            m_fullscreen = (SDL_GetWindowFlags(m_window) & SDL_WINDOW_FULLSCREEN) != 0;
+            return synced && m_fullscreen;
+        };
+        if(!m_fullscreen || SDL_GetWindowFullscreenMode(m_window) != nullptr) {
+            if(!reportFailure(SDL_SetWindowFullscreenMode(m_window, nullptr), "SDL_SetWindowFullscreenMode") ||
+                !reportFailure(SDL_SetWindowFullscreen(m_window, true), "SDL_SetWindowFullscreen(true)") || !sync_fullscreen()) {
                 return false;
             }
         }
-        if(!reportFailure(SDL_SetWindowFullscreenMode(m_window, nullptr), "SDL_SetWindowFullscreenMode")) {
+        // Wayland permits a display request for desktop fullscreen, not toplevel positioning.
+        if(id && wayland && SDL_GetDisplayForWindow(m_window) != id && (!position_on_display() || !sync_fullscreen())) {
             return false;
         }
-        if(!reportFailure(SDL_SetWindowFullscreen(m_window, true), "SDL_SetWindowFullscreen(true)")) {
+        if(id && SDL_GetDisplayForWindow(m_window) != id &&
+            (!sync_fullscreen() || SDL_GetDisplayForWindow(m_window) != id)) {
+            Logger::warn("[sdl] Fullscreen window did not move to the requested display {}", id);
             return false;
         }
-        m_fullscreen = true;
-        return reportFailure(SDL_SyncWindow(m_window), "SDL_SyncWindow");
+        return true;
     }
 
     bool WindowSDL3::setCentered(const bool visible, IDisplay* display)
@@ -693,8 +749,9 @@ namespace core
         if(!requireMainThread("SDL_SetWindowPosition")) {
             return false;
         }
-        if(auto const* const driver = SDL_GetCurrentVideoDriver(); driver != nullptr && std::string_view(driver) == "wayland") {
-            return !visible || setVisible(true);
+        if(isWayland()) {
+            Logger::warn("[sdl] Wayland does not support centering a toplevel window");
+            return false;
         }
         SDL_DisplayID id{};
         if(display != nullptr) {

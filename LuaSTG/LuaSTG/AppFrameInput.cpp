@@ -7,22 +7,12 @@ namespace luastg
     {
         const auto& input = core::InputSystem::getInstance();
         const auto mouse = raw ? input.getRawMouseState() : input.getMouseState();
-        const auto window_size = GetAppModel()->getWindow()->getSize();
-        const auto canvas_size = GetAppModel()->getSwapChain()->getCanvasSize();
-        core::CanvasScalingMode scaling_mode{};
-        switch(GetAppModel()->getSwapChain()->getScalingMode()) {
-            case core::Graphics::SwapChainScalingMode::AspectRatio:
-                scaling_mode = core::CanvasScalingMode::aspect_ratio;
-                break;
-            case core::Graphics::SwapChainScalingMode::IntegerAspectRatio:
-                scaling_mode = core::CanvasScalingMode::integer_aspect_ratio;
-                break;
-            default:
-                scaling_mode = core::CanvasScalingMode::stretch;
-                break;
-        }
+        auto* const app = GetAppModel();
+        auto* const window = app->getWindow();
+        auto* const swapchain = app->getSwapChain();
         const auto mapped = core::mapMouseToCanvas(
-            { mouse.x, mouse.y }, window_size, canvas_size, scaling_mode, !no_flip);
+            { mouse.x, mouse.y }, window->getSize(), window->getPixelSize(), swapchain->getCanvasSize(),
+            core::Graphics::toCanvasScalingMode(swapchain->getScalingMode()), !no_flip);
         if(inside != nullptr) {
             *inside = mapped.inside;
         }

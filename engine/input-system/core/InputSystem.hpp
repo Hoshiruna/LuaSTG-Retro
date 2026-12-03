@@ -3,7 +3,7 @@
 #include <memory>
 #include <string>
 #include <vector>
-#include "core/Vector2.hpp"
+#include "core/CanvasPlacement.hpp"
 
 union SDL_Event;
 
@@ -108,13 +108,6 @@ namespace core
         std::string name;
     };
 
-    enum class CanvasScalingMode : uint8_t
-    {
-        stretch,
-        aspect_ratio,
-        integer_aspect_ratio,
-    };
-
     struct CanvasMousePosition
     {
         Vector2F position{};
@@ -124,6 +117,7 @@ namespace core
     CanvasMousePosition mapMouseToCanvas(
         Vector2F position,
         Vector2U window_size,
+        Vector2U drawable_size,
         Vector2U canvas_size,
         CanvasScalingMode scaling_mode,
         bool flip_y = true) noexcept;

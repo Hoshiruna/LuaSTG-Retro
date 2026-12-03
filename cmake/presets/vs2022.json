@@ -21,6 +21,12 @@
       "binaryDir": "${sourceDir}/build/vs2022/amd64"
     },
     {
+      "name": "vs2022-amd64-sdlgpu",
+      "inherits": "vs2022-amd64",
+      "binaryDir": "${sourceDir}/build/vs2022/amd64-sdlgpu",
+      "cacheVariables": { "LUASTG_GRAPHICS_BACKEND": "SDLGPU" }
+    },
+    {
       "name": "vs2022-arm64",
       "inherits": [
         "vs2022"
@@ -61,6 +67,11 @@
         "release",
         "target-luastg"
       ]
+    },
+    {
+      "name": "windows-amd64-sdlgpu-release",
+      "configurePreset": "vs2022-amd64-sdlgpu",
+      "inherits": ["release", "target-luastg"]
     },
     {
       "name": "windows-arm64-debug",
@@ -104,6 +115,13 @@
           "type": "build",
           "name": "windows-amd64-release"
         }
+      ]
+    },
+    {
+      "name": "windows-amd64-sdlgpu-release",
+      "steps": [
+        { "type": "configure", "name": "vs2022-amd64-sdlgpu" },
+        { "type": "build", "name": "windows-amd64-sdlgpu-release" }
       ]
     },
     {

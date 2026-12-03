@@ -188,7 +188,7 @@ luastg::binding::BuiltInFunction::Register(lua_State* L) noexcept
                 bool const result = LAPP.SetDisplayModeWindow(size, vsync);
                 lua_pushboolean(L, result);
             } else {
-                bool const result = LAPP.SetDisplayModeExclusiveFullscreen(size, vsync, core::Rational());
+                bool const result = LAPP.SetDisplayModeFullscreen(size, vsync);
                 lua_pushboolean(L, result);
             }
 

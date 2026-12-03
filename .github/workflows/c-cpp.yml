@@ -2,31 +2,53 @@ name: C/C++ CI
 
 on:
   push:
-    branches: [ "master" ]
+    branches: [master, backend/SDL3]
   pull_request:
-    branches: [ "master" ]
+    branches: [master]
   workflow_dispatch:
 
-jobs:
-  build:
-    runs-on: windows-2022
+permissions:
+  contents: read
 
+jobs:
+  windows:
+    name: Windows x64 (${{ matrix.backend }})
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: D3D11
+            preset: vs2022-amd64
+            build_dir: build/vs2022/amd64
+            test_targets: Core.InputSystem.Test
+          - backend: SDLGPU
+            preset: vs2022-amd64-sdlgpu
+            build_dir: build/vs2022/amd64-sdlgpu
+            test_targets: Core.InputSystem.Test Core.Graphics.SDLGPU.ShaderTest
     steps:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
+          lfs: true
 
       - name: Cache C++ packages
         uses: actions/cache@v6
         with:
           path: build/packages
-          key: windows-x64-cpm-${{ hashFiles('cmake/import/*.cmake', 'cmake/build/*.cmake', 'cmake/packages.lua.cmake') }}
+          key: windows-x64-${{ matrix.backend }}-cpm-${{ hashFiles('cmake/import/*.cmake', 'cmake/build/*.cmake', 'cmake/packages.lua.cmake') }}
           restore-keys: |
-            windows-x64-cpm-
+            windows-x64-${{ matrix.backend }}-cpm-
 
       - name: Enable VS2022 presets
         run: |
           '{"version":6,"include":["cmake/presets/vs2022.json"]}' | Set-Content CMakeUserPresets.json
 
-      - name: CMake workflow
-        run: cmake --workflow --preset windows-amd64-release
+      - name: Configure runtime and CPU tests
+        run: cmake --preset ${{ matrix.preset }} -DLUASTG_BUILD_TESTS=ON
+
+      - name: Build runtime and backend CPU tests
+        run: cmake --build ${{ matrix.build_dir }} --config Release --target LuaSTG ${{ matrix.test_targets }} --parallel 2
+
+      - name: Run backend CPU tests
+        run: ctest --test-dir ${{ matrix.build_dir }} -C Release -R '^(Core\.InputSystem\.Test|Core\.Graphics\.SDLGPU\.Shaders)$' --no-tests=error --output-on-failure

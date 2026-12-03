@@ -8,6 +8,7 @@
 namespace
 {
     using core::indexOf;
+    constexpr SDL_InitFlags controller_subsystems = SDL_INIT_JOYSTICK | SDL_INIT_GAMEPAD;
 
     SDL_GamepadButton toSDLButton(const core::GamepadButton button) noexcept
     {
@@ -97,15 +98,25 @@ namespace
 namespace core
 {
     ControllerInput::ControllerInput() = default;
-    ControllerInput::~ControllerInput() = default;
+    ControllerInput::~ControllerInput() { shutdown(); }
 
     bool ControllerInput::initialize()
     {
-        constexpr SDL_InitFlags required_subsystems = SDL_INIT_JOYSTICK | SDL_INIT_GAMEPAD;
-        if((SDL_WasInit(required_subsystems) & required_subsystems) != required_subsystems) {
-            Logger::error("[sdl] ControllerInput::initialize requires the SDL joystick and gamepad subsystems");
+        if(m_sdl_initialized) {
+            return true;
+        }
+#ifdef LUASTG_USE_GAMEINPUT
+        if(m_game_input || initializeGameInput()) {
+            Logger::info("[input] Controller provider: GameInput");
+            return true;
+        }
+        Logger::warn("[input] GameInput unavailable; trying SDL controllers");
+#endif
+        if(!SDL_InitSubSystem(controller_subsystems)) {
+            Logger::warn("[sdl] Could not initialize controller subsystems: {}", SDL_GetError());
             return false;
         }
+        m_sdl_initialized = true;
 
         int count{};
         if(SDL_JoystickID* ids = SDL_GetGamepads(&count); ids != nullptr) {
@@ -120,11 +131,18 @@ namespace core
             }
             SDL_free(ids);
         }
+        Logger::info("[input] Controller provider: SDL");
         return true;
     }
 
     void ControllerInput::shutdown()
     {
+#ifdef LUASTG_USE_GAMEINPUT
+        shutdownGameInput();
+#endif
+        if(!m_sdl_initialized) {
+            return;
+        }
         for(auto& entry : gamepads) {
             SDL_CloseGamepad(entry.second.handle);
         }
@@ -133,10 +151,15 @@ namespace core
             SDL_CloseJoystick(entry.second.handle);
         }
         joysticks.clear();
+        m_sdl_initialized = false;
+        SDL_QuitSubSystem(controller_subsystems);
     }
 
     void ControllerInput::update()
     {
+#ifdef LUASTG_USE_GAMEINPUT
+        updateGameInput();
+#endif
     }
 
     void ControllerInput::addGamepad(const SDL_JoystickID id)
@@ -222,6 +245,9 @@ namespace core
 
     void ControllerInput::processEvent(const SDL_Event& event)
     {
+        if(!m_sdl_initialized) {
+            return;
+        }
         switch(event.type) {
             case SDL_EVENT_GAMEPAD_ADDED:
                 addGamepad(event.gdevice.which);
@@ -307,12 +333,22 @@ namespace core
 
     int32_t ControllerInput::getGamepadPlayerIndex(const uint32_t id) const noexcept
     {
+#ifdef LUASTG_USE_GAMEINPUT
+        if(m_game_input) {
+            return getGameInputPlayerIndex(id);
+        }
+#endif
         const auto it = gamepads.find(id);
         return it != gamepads.end() ? SDL_GetGamepadPlayerIndex(it->second.handle) : -1;
     }
 
     bool ControllerInput::setGamepadPlayerIndex(const uint32_t id, const int32_t player_index) noexcept
     {
+#ifdef LUASTG_USE_GAMEINPUT
+        if(m_game_input) {
+            return setGameInputPlayerIndex(id, player_index);
+        }
+#endif
         const auto it = gamepads.find(id);
         if(it == gamepads.end()) {
             return false;
@@ -322,6 +358,11 @@ namespace core
 
     bool ControllerInput::rumbleGamepad(const uint32_t id, const float low, const float high, const uint32_t duration_ms) noexcept
     {
+#ifdef LUASTG_USE_GAMEINPUT
+        if(m_game_input) {
+            return rumbleGameInput(id, low, high, duration_ms);
+        }
+#endif
         const auto it = gamepads.find(id);
         if(it == gamepads.end()) {
             return false;

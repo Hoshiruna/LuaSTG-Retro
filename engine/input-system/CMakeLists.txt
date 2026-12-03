@@ -1,10 +1,8 @@
 set(lib_name "Core.InputSystem")
 
-set(lib_src core/InputSystem.hpp core/ControllerInput.hpp sdl/InputSystem.cpp)
+set(lib_src core/InputSystem.hpp core/ControllerInput.hpp sdl/InputSystem.cpp sdl/ControllerInput.cpp)
 if (TARGET Microsoft.GameInput)
     list(APPEND lib_src gameinput/ControllerInput.cpp)
-else ()
-    list(APPEND lib_src sdl/ControllerInput.cpp)
 endif ()
 source_group(TREE ${CMAKE_CURRENT_LIST_DIR} FILES ${lib_src})
 
@@ -29,14 +27,11 @@ if (LUASTG_BUILD_TESTS)
     luastg_target_more_warning(${test_name})
     target_compile_features(${test_name} PRIVATE cxx_std_23)
     target_sources(${test_name} PRIVATE test/InputSystem.cpp)
-    target_link_libraries(${test_name} PRIVATE options_compile_utf8 GTest::gtest_main)
+    target_link_libraries(${test_name} PRIVATE ${lib_name} options_compile_utf8 GTest::gtest_main)
     if (TARGET Microsoft.GameInput)
-        # SDL virtual devices exercise the SDL controller implementation.
-        target_sources(${test_name} PRIVATE sdl/InputSystem.cpp sdl/ControllerInput.cpp)
-        target_include_directories(${test_name} PRIVATE .)
-        target_link_libraries(${test_name} PRIVATE SDL3::SDL3 Core.Logging Core.Math)
-    else ()
-        target_link_libraries(${test_name} PRIVATE ${lib_name})
+        # Run the real provider selection but force GameInput startup to fail in the SDL virtual-device tests.
+        target_compile_definitions(${lib_name} PRIVATE LUASTG_GAMEINPUT_TESTS)
+        target_compile_definitions(${test_name} PRIVATE LUASTG_GAMEINPUT_TESTS)
     endif ()
 
     set_target_properties(${test_name} PROPERTIES FOLDER engine/test)

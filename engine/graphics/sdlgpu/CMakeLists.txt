@@ -49,6 +49,8 @@ function(luastg_copy_sdlgpu_runtime target)
     endif ()
     if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
         set_property(TARGET ${target} APPEND PROPERTY BUILD_RPATH "$ORIGIN")
+    elseif (APPLE)
+        set_property(TARGET ${target} APPEND PROPERTY BUILD_RPATH "@loader_path")
     endif ()
     add_custom_command(TARGET ${target} POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different ${LUASTG_SDLGPU_COMPILER_LIBRARIES} "$<TARGET_FILE_DIR:${target}>"
@@ -115,6 +117,13 @@ if (LUASTG_USE_SDLGPU)
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
                 "$<TARGET_FILE:SDL3::SDL3>" "$<TARGET_FILE_DIR:Core.Graphics.SDLGPU.RecoveryCapture>"
             VERBATIM)
+        foreach(scenario IN ITEMS acquisition submission upload second reconstruction capture-io)
+            set(capture_dir "${CMAKE_CURRENT_BINARY_DIR}/gpu-tests/${scenario}")
+            file(MAKE_DIRECTORY "${capture_dir}")
+            add_test(NAME Core.Graphics.SDLGPU.${scenario} COMMAND Core.Graphics.SDLGPU.RecoveryCapture ${scenario})
+            set_tests_properties(Core.Graphics.SDLGPU.${scenario} PROPERTIES
+                LABELS gpu WORKING_DIRECTORY "${capture_dir}" TIMEOUT 45)
+        endforeach ()
     endif ()
 endif ()
 
@@ -146,4 +155,8 @@ set_target_properties(Core.Graphics.SDLGPU.Smoke PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/sdlgpu-smoke/$<CONFIG>"
 )
 luastg_copy_sdlgpu_runtime(Core.Graphics.SDLGPU.Smoke)
+if (LUASTG_BUILD_TESTS)
+    add_test(NAME Core.Graphics.SDLGPU.Presentation COMMAND Core.Graphics.SDLGPU.Smoke --driver=auto --frames=3 --verify)
+    set_tests_properties(Core.Graphics.SDLGPU.Presentation PROPERTIES LABELS gpu TIMEOUT 45)
+endif ()
 endif ()

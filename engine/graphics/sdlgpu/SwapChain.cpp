@@ -146,23 +146,11 @@ float4 main(float4 position : SV_Position, float2 uv : TEXCOORD0) : SV_Target0 {
             target.store_op = SDL_GPU_STOREOP_STORE;
             target.clear_color = { 0, 0, 0, 1 };
             auto* pass = frame->beginRenderPass({ &target, 1 });
-            SDL_GPUViewport viewport{ 0, 0, float(frame->width()), float(frame->height()), 0, 1 };
-            bool point{};
-            if(m_scaling != SwapChainScalingMode::Stretch) {
-                const auto size = getCanvasSize();
-                float scale = (std::min)(viewport.w / size.x, viewport.h / size.y);
-                if(m_scaling == SwapChainScalingMode::IntegerAspectRatio && scale >= 1) {
-                    scale = std::floor(scale);
-                    point = true;
-                }
-                viewport.w = size.x * scale;
-                viewport.h = size.y * scale;
-                viewport.x = (frame->width() - viewport.w) * 0.5f;
-                viewport.y = (frame->height() - viewport.h) * 0.5f;
-            }
+            const auto placement = calcCanvasPlacement({ frame->width(), frame->height() }, getCanvasSize(), toCanvasScalingMode(m_scaling));
+            const SDL_GPUViewport viewport{ placement.offset.x, placement.offset.y, placement.size.x, placement.size.y, 0, 1 };
             SDL_SetGPUViewport(pass, &viewport);
             SDL_BindGPUGraphicsPipeline(pass, m_pipeline.get());
-            const SDL_GPUTextureSamplerBinding binding{ canvas(), point ? m_point.get() : m_linear.get() };
+            const SDL_GPUTextureSamplerBinding binding{ canvas(), placement.point_sampler ? m_point.get() : m_linear.get() };
             SDL_BindGPUFragmentSamplers(pass, 0, &binding, 1);
             SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
             return true;

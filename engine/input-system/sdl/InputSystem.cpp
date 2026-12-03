@@ -74,33 +74,20 @@ namespace core
     CanvasMousePosition mapMouseToCanvas(
         const Vector2F position,
         const Vector2U window_size,
+        const Vector2U drawable_size,
         const Vector2U canvas_size,
         const CanvasScalingMode scaling_mode,
         const bool flip_y) noexcept
     {
-        if(window_size.x == 0 || window_size.y == 0 || canvas_size.x == 0 || canvas_size.y == 0) {
+        const auto placement = calcCanvasPlacement(drawable_size, canvas_size, scaling_mode);
+        if(!window_size.x || !window_size.y || !placement.scale.x || !placement.scale.y) {
             return {};
         }
-
-        float viewport_x{};
-        float viewport_y{};
-        float scale_x = static_cast<float>(window_size.x) / static_cast<float>(canvas_size.x);
-        float scale_y = static_cast<float>(window_size.y) / static_cast<float>(canvas_size.y);
-        if(scaling_mode != CanvasScalingMode::stretch) {
-            float scale = std::min(scale_x, scale_y);
-            if(scaling_mode == CanvasScalingMode::integer_aspect_ratio && scale >= 1.0f) {
-                scale = std::floor(scale);
-            }
-            scale_x = scale;
-            scale_y = scale;
-            viewport_x = (static_cast<float>(window_size.x) - scale * static_cast<float>(canvas_size.x)) * 0.5f;
-            viewport_y = (static_cast<float>(window_size.y) - scale * static_cast<float>(canvas_size.y)) * 0.5f;
-        }
-
-        Vector2F mapped{
-            (position.x - viewport_x) / scale_x,
-            (position.y - viewport_y) / scale_y,
+        const Vector2F pixel_density{
+            static_cast<float>(drawable_size.x) / static_cast<float>(window_size.x),
+            static_cast<float>(drawable_size.y) / static_cast<float>(window_size.y),
         };
+        Vector2F mapped = (position * pixel_density - placement.offset) / placement.scale;
         const bool inside = mapped.x >= 0.0f && mapped.x < static_cast<float>(canvas_size.x)
             && mapped.y >= 0.0f && mapped.y < static_cast<float>(canvas_size.y);
         if(flip_y) {
@@ -171,8 +158,7 @@ namespace core
         m_impl->frame_mouse = m_impl->raw_mouse;
 
         if(!m_impl->controllers.initialize()) {
-            shutdown();
-            return false;
+            Logger::warn("[input] No controller provider available; keyboard and mouse remain enabled");
         }
         m_impl->initialized = true;
         return true;

@@ -160,7 +160,10 @@ namespace core::Graphics::SDLGPU
 #endif
                 m_frame->submit();
                 finishFrame();
-                return m_device->finishCaptures() && !m_device->failed();
+                // PNG write failures are logged by the writer. GPU readback failures
+                // still throw and go through the recovery policy below.
+                (void)m_device->finishCaptures();
+                return !m_device->failed();
             } catch(const std::exception& error) {
                 m_device->fail(error);
                 finishFrame();

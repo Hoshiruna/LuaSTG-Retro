@@ -3,6 +3,7 @@
 #include "core/implement/ReferenceCounted.hpp"
 #include <SDL3/SDL.h>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -24,6 +25,8 @@ namespace core
         void setIMEState(bool enabled) override;
         bool getIMEState() override;
         void setInputMethodPosition(Vector2I position) override;
+        void setEditorTextInput(bool enabled, std::optional<SDL_Rect> area);
+        [[nodiscard]] bool hasEditorTextInput() const noexcept { return m_editor_text_input; }
 
         bool textInput_isEnabled() override;
         void textInput_setEnabled(bool enabled) override;
@@ -61,6 +64,7 @@ namespace core
         void handleEvent(const SDL_Event& event);
         void appendText(StringView text);
         void updateTextBuffer();
+        void syncTextInput();
         void dispatch(const std::function<void(IWindowEventListener&)>& callback);
 
         SDL_Window* m_window{};
@@ -80,5 +84,8 @@ namespace core
         uint32_t m_text_cursor{};
         Vector2I m_text_input_position{};
         bool m_text_input_enabled{};
+        bool m_editor_text_input{};
+        bool m_owns_text_input{};
+        std::optional<SDL_Rect> m_editor_text_input_area;
     };
 }

@@ -69,9 +69,7 @@ namespace core
     public:
         struct Gamepad
         {
-#ifndef LUASTG_USE_GAMEINPUT
             SDL_Gamepad* handle{};
-#endif
             std::string name;
             ButtonState<indexOf(GamepadButton::count)> buttons;
             std::array<int16_t, indexOf(GamepadAxis::count)> axes{};
@@ -79,9 +77,7 @@ namespace core
 
         struct Joystick
         {
-#ifndef LUASTG_USE_GAMEINPUT
             SDL_Joystick* handle{};
-#endif
             std::string name;
             std::vector<bool> buttons;
             std::vector<bool> pending_pressed;
@@ -109,13 +105,23 @@ namespace core
     private:
 #ifdef LUASTG_USE_GAMEINPUT
         struct GameInputState;
-        std::unique_ptr<GameInputState> m_game_input;
-#else
+        struct GameInputDeleter
+        {
+            void operator()(GameInputState* state) const noexcept;
+        };
+        std::unique_ptr<GameInputState, GameInputDeleter> m_game_input;
+        bool initializeGameInput();
+        void shutdownGameInput();
+        void updateGameInput();
+        int32_t getGameInputPlayerIndex(uint32_t id) const noexcept;
+        bool setGameInputPlayerIndex(uint32_t id, int32_t player_index) noexcept;
+        bool rumbleGameInput(uint32_t id, float low, float high, uint32_t duration_ms) noexcept;
+#endif
+        bool m_sdl_initialized{};
         void addGamepad(uint32_t id);
         void addJoystick(uint32_t id);
         void removeGamepad(uint32_t id);
         void removeJoystick(uint32_t id);
         bool isJoystickPresent(uint32_t id) const;
-#endif
     };
 }

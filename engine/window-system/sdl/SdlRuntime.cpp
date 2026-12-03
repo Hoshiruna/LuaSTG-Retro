@@ -17,7 +17,7 @@ namespace core
             return true;
         }
 
-        constexpr SDL_InitFlags subsystems = SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_GAMEPAD | SDL_INIT_JOYSTICK;
+        constexpr SDL_InitFlags subsystems = SDL_INIT_VIDEO | SDL_INIT_EVENTS;
         if(!SDL_Init(subsystems)) {
             Logger::error("[sdl] SDL_Init failed: {}", SDL_GetError());
             return false;

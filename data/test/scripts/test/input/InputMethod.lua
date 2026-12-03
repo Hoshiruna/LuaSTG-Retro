@@ -17,6 +17,8 @@ function M:onCreate()
     self.main_window = assert(Window.getMain(), "main window is required")
     self.input_method_ext = self.main_window:queryInterface("lstg.Window.InputMethodExtension")
     self.text_input_ext = self.main_window:queryInterface("lstg.Window.TextInputExtension")
+    self.editor_buffer = imgui.ImGuiTextBuffer()
+    self.editor_buffer:append(string.rep("\0", 256))
     self.cursor = 0
 end
 
@@ -36,6 +38,9 @@ function M:onUpdate()
             end
         end
         ImGui.Separator()
+        ImGui.InputText("ImGui editor", self.editor_buffer)
+        ImGui.Button("Release editor focus")
+        ImGui.TextWrapped("Enable Lua text input, commit some text in the editor, then release editor focus and type again. Only the second commit should reach the Lua buffer.")
         if self.text_input_ext then
             local text_input_b1 = self.text_input_ext:isEnabled()
             local text_input_e, text_input_b2 = ImGui.Checkbox("Text Input", text_input_b1)

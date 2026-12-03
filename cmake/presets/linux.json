@@ -36,20 +36,27 @@
       "name": "linux-x64-ci",
       "inherits": "linux-x64-release",
       "binaryDir": "${sourceDir}/build/linux-x64-ci",
-      "cacheVariables": { "LUASTG_BUILD_TESTS": true }
+      "cacheVariables": { "LUASTG_BUILD_TESTS": true, "LUASTG_BUILD_SDLGPU_SMOKE": true }
     }
   ],
   "buildPresets": [
     { "name": "linux-x64-debug", "configurePreset": "linux-x64-debug", "targets": ["LuaSTG"] },
     { "name": "linux-x64-release", "configurePreset": "linux-x64-release", "targets": ["LuaSTG"] },
     { "name": "linux-x64-ci", "configurePreset": "linux-x64-ci", "targets": ["LuaSTG", "luastg-cpu-tests"] },
-    { "name": "linux-x64-gpu-tools", "configurePreset": "linux-x64-ci", "targets": ["Core.Graphics.SDLGPU.RecoveryCapture"] }
+    { "name": "linux-x64-gpu-tools", "configurePreset": "linux-x64-ci", "targets": ["Core.Graphics.SDLGPU.Smoke", "Core.Graphics.SDLGPU.RecoveryCapture"] }
   ],
   "testPresets": [
     {
       "name": "linux-x64-ci",
       "configurePreset": "linux-x64-ci",
       "filter": { "include": { "label": "^cpu$" } },
+      "output": { "outputOnFailure": true },
+      "execution": { "noTestsAction": "error" }
+    },
+    {
+      "name": "linux-x64-gpu",
+      "configurePreset": "linux-x64-ci",
+      "filter": { "include": { "label": "^gpu$" } },
       "output": { "outputOnFailure": true },
       "execution": { "noTestsAction": "error" }
     }

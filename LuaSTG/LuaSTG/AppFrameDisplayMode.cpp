@@ -15,8 +15,7 @@ namespace luastg
         return result && window->setWindowMode(window_size);
     }
 
-    // TODO: 废弃
-    bool AppFrame::SetDisplayModeExclusiveFullscreen(core::Vector2U window_size, bool vsync, core::Rational)
+    bool AppFrame::SetDisplayModeFullscreen(core::Vector2U window_size, bool vsync)
     {
         auto* window = GetAppModel()->getWindow();
         auto* swapchain = GetAppModel()->getSwapChain();

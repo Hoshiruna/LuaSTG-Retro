@@ -126,7 +126,9 @@ namespace core::Graphics::SDLGPU
                 throw std::runtime_error("Cannot use the requested GPU driver \"" + name + "\": " + error.what() + ". Drivers built into SDL: " + listDrivers());
             }
         }
-        Logger::info("[sdlgpu] GPU driver: {}", driver());
+        const auto props = SDL_GetGPUDeviceProperties(m_device.get());
+        const char* const adapter = props ? SDL_GetStringProperty(props, SDL_PROP_GPU_DEVICE_NAME_STRING, "unknown") : "unknown";
+        Logger::info("[sdlgpu] GPU adapter: {}; SDL driver: {}", adapter, driver());
     }
 
     void GpuContext::close() noexcept

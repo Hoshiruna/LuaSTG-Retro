@@ -37,7 +37,7 @@ function sdlgpu_2d_fixture:onCreate()
     lstg.SetTextureSamplerState("2d:inner", "point+clamp")
     self.font, self.font_error = require("resource_pool").loadDynamicFont("2d:font", {
         pixelHeight = 20,
-        sources = { { path = (os.getenv("WINDIR") or "C:/Windows") .. "/Fonts/segoeui.ttf" } },
+        sources = { { path = os.getenv("LUASTG_TEST_FONT") or "C:/Windows/Fonts/segoeui.ttf" } },
     })
     if not self.font then error(self.font_error) end
 end

@@ -1,4 +1,5 @@
 #pragma once
+#include "core/CanvasPlacement.hpp"
 #include "core/Vector2.hpp"
 #include "core/Rational.hpp"
 #include "core/ReferenceCounted.hpp"
@@ -22,6 +23,15 @@ namespace core::Graphics
         AspectRatio,
         IntegerAspectRatio,
     };
+
+    inline constexpr CanvasScalingMode toCanvasScalingMode(const SwapChainScalingMode mode) noexcept
+    {
+        switch(mode) {
+            case SwapChainScalingMode::AspectRatio: return CanvasScalingMode::aspect_ratio;
+            case SwapChainScalingMode::IntegerAspectRatio: return CanvasScalingMode::integer_aspect_ratio;
+            default: return CanvasScalingMode::stretch;
+        }
+    }
 
     struct ISwapChainEventListener
     {

@@ -12,6 +12,7 @@
 #include <spdlog/spdlog.h>
 #include <array>
 #include <cstdio>
+#include <filesystem>
 #include <stdexcept>
 #include <string_view>
 
@@ -27,7 +28,7 @@ namespace
             throw std::runtime_error(operation);
     }
 
-    void capture(IGraphicsRuntime& runtime, ITexture2D* texture, IModel* model, IRenderTarget* target, IPostEffectShader* effect, const char* path)
+    void capture(IGraphicsRuntime& runtime, ITexture2D* texture, IModel* model, IRenderTarget* target, IPostEffectShader* effect, const char* path, const char* bad_path = nullptr)
     {
         const auto deadline = SDL_GetTicks() + 10000;
         while(true) {
@@ -67,6 +68,8 @@ namespace
             "Draw retained post-effect");
         renderer->setRenderAttachment(nullptr, nullptr);
         require(renderer->endBatch(), "End capture batch");
+        if(bad_path)
+            require(runtime.swapChain()->saveSnapshotToFile(bad_path), "Queue capture with invalid path");
         require(runtime.swapChain()->saveSnapshotToFile(path), "Queue capture");
         require(runtime.submitFrame(true), "Submit capture frame");
     }
@@ -119,6 +122,17 @@ namespace
         capture(*runtime, texture.get(), model.get(), target.get(), effect.get(), "recovery-before.png");
         require(target->getTexture()->saveToFile("recovery-target-before.png"), "Capture effect before recovery");
 
+        if(scenario == "capture-io") {
+            const char* const bad_path = "recovery-before.png/not-a-directory.png";
+            capture(*runtime, texture.get(), model.get(), target.get(), effect.get(), "after-capture-error.png", bad_path);
+            require(std::filesystem::file_size("after-capture-error.png") > 0, "Missing successful capture after a failed write");
+            require(!target->getTexture()->saveToFile(bad_path), "Synchronous capture to an invalid path succeeded");
+            require(runtime->serviceRecovery() == RecoveryResult::NotNeeded, "PNG write failure requested GPU recovery");
+            capture(*runtime, texture.get(), model.get(), target.get(), effect.get(), "next-capture-frame.png");
+            require(std::filesystem::file_size("next-capture-frame.png") > 0, "Missing capture from the next frame");
+            return 0;
+        }
+
         if(scenario == "acquisition" || scenario == "second" || scenario == "reconstruction")
             device->inject(Device::FailurePoint::Acquisition);
         else if(scenario == "submission")
@@ -126,7 +140,7 @@ namespace
         else if(scenario == "upload")
             device->inject(Device::FailurePoint::Upload);
         else
-            throw std::invalid_argument("Use acquisition, submission, upload, second, or reconstruction");
+            throw std::invalid_argument("Unknown recovery capture scenario");
 
         if(scenario == "reconstruction")
             device->fail_reconstruction = true;
@@ -141,7 +155,7 @@ namespace
         const auto result = runtime->serviceRecovery();
         if(scenario == "reconstruction") {
             require(result == RecoveryResult::Fatal, "Reconstruction failure did not exit");
-            return 2;
+            return 0;
         }
         require(result == RecoveryResult::Recovered, "First recovery did not complete");
         require(texture->getDebugId() == texture_id && model.get() == model_identity && effect.get() == effect_identity,
@@ -155,7 +169,7 @@ namespace
             device->inject(Device::FailurePoint::Acquisition);
             require(runtime->beginFrame() == FrameStatus::Failed, "Second injected acquisition did not fail");
             require(runtime->serviceRecovery() == RecoveryResult::Fatal, "Second failure did not exit");
-            return 2;
+            return 0;
         }
         return 0;
     }
@@ -167,7 +181,7 @@ main(int argc, char** argv)
     try {
         spdlog::set_default_logger(spdlog::stdout_color_mt("recovery-capture"));
         if(argc != 2)
-            throw std::invalid_argument("Usage: Core.Graphics.SDLGPU.RecoveryCapture.exe acquisition|submission|upload|second|reconstruction");
+            throw std::invalid_argument("Usage: Core.Graphics.SDLGPU.RecoveryCapture acquisition|submission|upload|second|reconstruction|capture-io");
         return run(argv[1]);
     } catch(const std::exception& error) {
         std::fprintf(stderr, "Recovery capture failed: %s\n", error.what());

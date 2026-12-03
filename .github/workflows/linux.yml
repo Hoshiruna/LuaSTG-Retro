@@ -2,7 +2,7 @@ name: Linux core runtime
 
 on:
   push:
-    branches: [master]
+    branches: [master, backend/SDL3]
   pull_request:
     branches: [master]
   workflow_dispatch:
@@ -31,7 +31,7 @@ jobs:
             libxcursor-dev libxi-dev libxfixes-dev libxss-dev libxtst-dev \
             libwayland-dev libxkbcommon-dev libdecor-0-dev libasound2-dev \
             libpulse-dev libudev-dev libdrm-dev libgbm-dev libegl1-mesa-dev \
-            libgl1-mesa-dev fonts-noto-cjk
+            libgl1-mesa-dev fonts-noto-cjk mesa-vulkan-drivers vulkan-validationlayers xvfb xauth
           python3 -m venv "$RUNNER_TEMP/luastg-tools"
           "$RUNNER_TEMP/luastg-tools/bin/pip" install 'cmake>=3.31,<4'
           echo "$RUNNER_TEMP/luastg-tools/bin" >> "$GITHUB_PATH"
@@ -53,6 +53,18 @@ jobs:
       - name: Run CPU tests
         run: ctest --preset linux-x64-ci --output-junit "$GITHUB_WORKSPACE/build/linux-x64-ci/cpu-tests.xml"
 
+      - name: Build SDL GPU test tools
+        run: cmake --build --preset linux-x64-gpu-tools --parallel 2
+
+      - name: Run Vulkan presentation and recovery with lavapipe
+        env:
+          SDL_VIDEO_DRIVER: x11
+          SDL_GPU_DRIVER: vulkan
+          VK_DRIVER_FILES: /usr/share/vulkan/icd.d/lvp_icd.x86_64.json
+        run: |
+          test -f "$VK_DRIVER_FILES"
+          xvfb-run --auto-servernum ctest --preset linux-x64-gpu --output-junit "$GITHUB_WORKSPACE/build/linux-x64-ci/gpu-tests.xml"
+
       - name: Configure distribution runtime
         run: cmake --preset linux-x64-release
 
@@ -62,14 +74,15 @@ jobs:
       - name: Package distribution runtime
         run: cpack --config build/linux-x64-release/CPackConfig.cmake
 
-      - name: Upload CPU test report
+      - name: Upload test reports and GPU captures
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: linux-x64-cpu-tests
+          name: linux-x64-test-results
           path: |
-            build/linux-x64-ci/cpu-tests.xml
+            build/linux-x64-ci/*-tests.xml
             build/linux-x64-ci/Testing/Temporary/LastTest.log
+            build/linux-x64-ci/engine/graphics/sdlgpu/gpu-tests/**/*.png
           if-no-files-found: warn
 
       - name: Upload runtime candidate

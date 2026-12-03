@@ -1,6 +1,9 @@
 #include "core/ControllerInput.hpp"
 #include "core/Logger.hpp"
 #include <GameInput.h>
+#ifdef LUASTG_GAMEINPUT_TESTS
+#include <SDL3/SDL_hints.h>
+#endif
 #include <wrl/client.h>
 #include <algorithm>
 #include <chrono>
@@ -254,13 +257,19 @@ namespace core
         }
     };
 
-    ControllerInput::ControllerInput() = default;
-    ControllerInput::~ControllerInput() = default;
-
-    bool ControllerInput::initialize()
+    void ControllerInput::GameInputDeleter::operator()(GameInputState* const state) const noexcept
     {
-        auto state = std::make_unique<GameInputState>();
+        delete state;
+    }
+
+    bool ControllerInput::initializeGameInput()
+    {
+        decltype(m_game_input) state(new GameInputState());
+#ifdef LUASTG_GAMEINPUT_TESTS
+        HRESULT result = SDL_GetHintBoolean("LUASTG_TEST_FAIL_GAMEINPUT", false) ? E_FAIL : GameInputCreate(state->input.GetAddressOf());
+#else
         HRESULT result = GameInputCreate(state->input.GetAddressOf());
+#endif
         if(FAILED(result)) {
             Logger::error("[gameinput] GameInputCreate failed (0x{:08X}). Check the GameInput runtime.",
                 static_cast<uint32_t>(result));
@@ -272,30 +281,27 @@ namespace core
             return false;
         }
         m_game_input = std::move(state);
-        update();
+        updateGameInput();
         return true;
     }
 
-    void ControllerInput::shutdown()
+    void ControllerInput::shutdownGameInput()
     {
-        if(m_game_input) {
-            m_game_input->input->UnregisterCallback(m_game_input->device_callback);
-            for(auto& [handle, device] : m_game_input->devices) {
-                if(device.rumble_end != Clock::time_point{}) {
-                    handle->SetRumbleState(nullptr);
-                }
-            }
-            m_game_input.reset();
+        if(!m_game_input) {
+            return;
         }
+        m_game_input->input->UnregisterCallback(m_game_input->device_callback);
+        for(auto& [handle, device] : m_game_input->devices) {
+            if(device.rumble_end != Clock::time_point{}) {
+                handle->SetRumbleState(nullptr);
+            }
+        }
+        m_game_input.reset();
         gamepads.clear();
         joysticks.clear();
     }
 
-    void ControllerInput::processEvent(const SDL_Event&)
-    {
-    }
-
-    void ControllerInput::update()
+    void ControllerInput::updateGameInput()
     {
         if(!m_game_input) {
             return;
@@ -329,15 +335,15 @@ namespace core
         }
     }
 
-    int32_t ControllerInput::getGamepadPlayerIndex(const uint32_t id) const noexcept
+    int32_t ControllerInput::getGameInputPlayerIndex(const uint32_t id) const noexcept
     {
-        const auto* device = m_game_input ? m_game_input->findGamepad(id) : nullptr;
+        const auto* device = m_game_input->findGamepad(id);
         return device ? device->player_index : -1;
     }
 
-    bool ControllerInput::setGamepadPlayerIndex(const uint32_t id, const int32_t player_index) noexcept
+    bool ControllerInput::setGameInputPlayerIndex(const uint32_t id, const int32_t player_index) noexcept
     {
-        auto* device = m_game_input ? m_game_input->findGamepad(id) : nullptr;
+        auto* device = m_game_input->findGamepad(id);
         if(!device) {
             return false;
         }
@@ -345,9 +351,9 @@ namespace core
         return true;
     }
 
-    bool ControllerInput::rumbleGamepad(const uint32_t id, const float low, const float high, const uint32_t duration_ms) noexcept
+    bool ControllerInput::rumbleGameInput(const uint32_t id, const float low, const float high, const uint32_t duration_ms) noexcept
     {
-        auto* device = m_game_input ? m_game_input->findGamepad(id) : nullptr;
+        auto* device = m_game_input->findGamepad(id);
         const auto motors = GameInputRumbleLowFrequency | GameInputRumbleHighFrequency;
         if(!device || !device->handle->IsConnected() || (device->handle->GetSupportedRumbleMotors() & motors) == 0) {
             return false;
