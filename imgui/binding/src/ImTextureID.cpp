@@ -1,5 +1,6 @@
 #include "lua_imgui_binding.hpp"
 #include <cassert>
+#include <charconv>
 #include <format>
 
 using std::string_view_literals::operator""sv;
